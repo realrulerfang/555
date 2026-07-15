@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>$SHERWOOD — steal the fee, feed the forest</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;0,9..144,900;1,9..144,600&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+  :root{
+    --bg:#070f0a; --bg-2:#0a1710;
+    --pine:#0f2a1c; --pine-2:#15351f; --moss:#2f5c3c; --moss-2:#3f7a4d;
+    --fern:#6bb37e; --fern-soft:rgba(107,179,126,0.14); --fern-line:rgba(107,179,126,0.28);
+    --gold:#d1a24a; --gold-bright:#f0c66b; --bark:#4a3524; --bark-light:#6b4a30;
+    --ink:#eef2ea; --ink-dim:#9fb5a6; --ink-dimmer:#6f8577; --warn:#e08a5e;
+    --glow-x:50%; --glow-y:50%;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html{ scroll-behavior:smooth; }
+  body{
+    background:var(--bg); color:var(--ink); font-family:'Manrope', sans-serif;
+    overflow-x:hidden; position:relative; font-size:17px; line-height:1.5;
+  }
+  .display{ font-family:'Fraunces', serif; }
+  .mono{ font-family:'JetBrains Mono', monospace; }
+  .wrap{ max-width:1200px; margin:0 auto; padding:0 26px; position:relative; }
+
+  /* ambient backdrop */
+  .backdrop{ position:fixed; inset:0; z-index:0; pointer-events:none;
+    background:
+      radial-gradient(ellipse 1200px 700px at 60% -10%, rgba(63,122,77,0.20), transparent 60%),
+      radial-gradient(ellipse 900px 600px at 10% 40%, rgba(209,162,74,0.05), transparent 65%),
+      linear-gradient(180deg, var(--bg) 0%, #081209 45%, #05100a 100%);
+  }
+  body::after{ content:''; position:fixed; inset:0; pointer-events:none; z-index:80; opacity:.05; mix-blend-mode:overlay;
+    background:repeating-linear-gradient(0deg, #fff 0px, transparent 1px, transparent 3px); }
+  #fireflyCanvas, #leafCanvas{ position:fixed; inset:0; z-index:2; pointer-events:none; }
+
+  .treeline{ position:absolute; left:-5%; right:-5%; bottom:0; z-index:2; pointer-events:none; background-repeat:repeat-x; background-position:bottom; will-change:transform; }
+  .treeline-back{ height:170px; background-size:280px 170px; opacity:.4;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 200'%3E%3Cpath fill='%2315351f' d='M0,200 L0,150 L25,110 L50,150 L75,90 L100,140 L125,70 L150,130 L175,100 L200,150 L225,80 L250,140 L275,120 L300,160 L300,200 Z'/%3E%3C/svg%3E"); }
+  .treeline-front{ height:220px; background-size:340px 220px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 220'%3E%3Cpath fill='%230a1b12' d='M0,220 L0,160 L30,120 L55,170 L85,100 L115,165 L145,80 L175,150 L200,110 L230,170 L260,95 L290,160 L315,130 L340,175 L340,220 Z'/%3E%3C/svg%3E"); }
+
+  #progressBar{ position:fixed; top:0; left:0; height:3px; width:0%; background:linear-gradient(90deg, var(--moss-2), var(--gold-bright)); z-index:60; box-shadow:0 0 12px rgba(107,179,126,0.5); }
+
+  #rail{ position:fixed; right:26px; top:50%; transform:translateY(-50%); z-index:40; display:flex; flex-direction:column; gap:16px; }
+  @media (max-width:980px){ #rail{ display:none; } }
+  .rail-dot{ width:10px; height:10px; border-radius:2px; transform:rotate(45deg); background:transparent; border:1.5px solid var(--fern-line); cursor:pointer; position:relative; transition:background .2s ease, transform .25s ease, border-color .2s ease; }
+  .rail-dot.active{ background:var(--gold-bright); border-color:var(--gold-bright); box-shadow:0 0 10px var(--gold-bright); }
+  .rail-dot .lbl{ position:absolute; right:22px; top:50%; transform:translateY(-50%) rotate(-45deg); white-space:nowrap; font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dim); opacity:0; transition:opacity .2s ease; background:var(--pine); padding:4px 9px; border-radius:3px; border:1px solid var(--fern-line); }
+  .rail-dot:hover .lbl{ opacity:1; }
+
+  #boot{ position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; align-items:center; justify-content:center; flex-direction:column; transition:opacity .7s ease, visibility .7s ease; }
+  #boot.hide{ opacity:0; visibility:hidden; }
+  #boot .boot-logo{ width:78px; height:78px; margin-bottom:20px; }
+  #boot .boot-logo path{ stroke-dasharray:260; stroke-dashoffset:260; animation:draw 1.3s ease forwards; }
+  @keyframes draw{ to{ stroke-dashoffset:0; } }
+  #boot .bootline{ font-family:'Fraunces',serif; font-style:italic; font-weight:600; color:var(--ink-dim); font-size:16px; opacity:0; transition:opacity .8s ease; }
+  #boot .bootline.show{ opacity:1; }
+  #boot .bar-track{ width:180px; height:2px; background:rgba(107,179,126,0.15); margin-top:24px; border-radius:2px; overflow:hidden; }
+  #boot .bar-fill{ height:100%; width:0%; background:linear-gradient(90deg, var(--moss-2), var(--gold-bright)); transition:width 1.4s ease; }
+
+  .reveal{ opacity:0; transform:translateY(22px); transition:opacity .7s ease, transform .7s ease; }
+  .reveal.in{ opacity:1; transform:translateY(0); }
+  .reveal-r{ opacity:0; transform:translateX(28px); transition:opacity .6s ease, transform .6s ease; }
+  .reveal-r.in{ opacity:1; transform:translateX(0); }
+
+  .slide-title{ position:relative; display:inline-block; overflow:hidden; padding:0 2px; }
+  .slide-title .panel{ position:absolute; inset:0; z-index:3; background:linear-gradient(120deg, var(--bark), var(--moss) 55%, var(--moss-2)); transform:translateX(0); transition:transform 1s cubic-bezier(.65,0,.32,1); }
+  .slide-title.in .panel{ transform:translateX(103%); }
+  .slide-title .txt{ opacity:0; transform:translateX(-16px); transition:opacity .7s ease .3s, transform .7s ease .3s; display:block; }
+  .slide-title.in .txt{ opacity:1; transform:translateX(0); }
+
+  nav{ position:sticky; top:0; z-index:30; background:rgba(7,15,10,0.82); backdrop-filter:blur(14px); border-bottom:1px solid var(--fern-line); }
+  nav .wrap{ height:82px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .brand{ font-family:'Fraunces',serif; font-size:25px; font-weight:700; color:var(--ink); display:flex; align-items:center; gap:11px; letter-spacing:.01em; flex-shrink:0; }
+  .brand svg{ width:26px; height:26px; flex-shrink:0; }
+  .status-chips{ display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+  .status-chip{ font-family:'JetBrains Mono',monospace; font-size:11.5px; border:1px solid var(--fern-line); padding:8px 14px; border-radius:20px; color:var(--ink-dim); display:flex; align-items:center; gap:7px; transition:all .25s ease; white-space:nowrap; }
+  .status-chip:hover{ border-color:var(--fern); color:var(--ink); }
+  .status-chip .dot{ width:6px; height:6px; border-radius:50%; background:var(--fern); box-shadow:0 0 7px var(--fern); flex-shrink:0; }
+  .status-chip.warn-dot .dot{ background:var(--gold-bright); box-shadow:0 0 7px var(--gold-bright); }
+  @media (max-width:760px){ .status-chip:nth-child(n+3){ display:none; } }
+  @media (max-width:520px){ .status-chip:nth-child(n+2){ display:none; } }
+
+  /* section surveyor markers */
+  .sec-marker{ display:flex; align-items:center; gap:16px; margin-bottom:26px; opacity:.85; }
+  .sec-marker .sec-num{ font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--gold-bright); letter-spacing:.06em; flex-shrink:0; }
+  .sec-marker .sec-line{ flex:1; height:1px; background-image:repeating-linear-gradient(90deg, var(--fern-line) 0 1px, transparent 1px 11px); }
+  .sec-marker .sec-coord{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dimmer); flex-shrink:0; }
+  @media (max-width:600px){ .sec-marker .sec-coord{ display:none; } }
+
+  header.hero{ padding:80px 0 220px; position:relative; z-index:5; }
+  .hero .wrap{ z-index:5; }
+  .hero-grid{ display:grid; grid-template-columns:1.15fr 0.85fr; gap:52px; align-items:start; }
+  @media (max-width:980px){ .hero-grid{ grid-template-columns:1fr; } }
+  .hero-left .eyebrow, .hero-left .cta-row, .hero-left .ticker-strip{ justify-content:flex-start; }
+  .hero-left .emblem{ margin:0 0 22px 0; width:88px; height:88px; }
+  .hero-left p.sub{ margin:26px 0 20px; }
+
+  .eyebrow{ display:inline-flex; align-items:center; gap:9px; font-family:'JetBrains Mono',monospace; font-size:13px; color:var(--gold-bright); border:1px solid var(--fern-line); padding:8px 18px; border-radius:24px; margin-bottom:28px; background:var(--fern-soft); backdrop-filter:blur(8px); }
+
+  .emblem{ width:130px; height:130px; margin:0 auto 26px; position:relative; }
+  .emblem svg{ width:100%; height:100%; overflow:visible; }
+  .emblem .draw-path{ stroke-dasharray:420; stroke-dashoffset:420; animation:drawEmblem 2s ease forwards .3s; }
+  @keyframes drawEmblem{ to{ stroke-dashoffset:0; } }
+  .emblem .core{ animation:corePulse 2.6s ease-in-out infinite; transform-origin:center; }
+  @keyframes corePulse{ 0%,100%{ transform:scale(1); opacity:1;} 50%{ transform:scale(1.3); opacity:.65;} }
+
+  h1.headline{ font-family:'Fraunces',serif; font-size:clamp(44px,6.6vw,92px); font-weight:900; line-height:.98; letter-spacing:-0.015em; }
+  h1.headline .grad{ background:linear-gradient(100deg, var(--fern) 0%, var(--gold-bright) 50%, var(--fern) 100%); background-size:220% auto; -webkit-background-clip:text; background-clip:text; color:transparent; animation:gradShift 7s ease-in-out infinite; }
+  @keyframes gradShift{ 0%,100%{ background-position:0% 50%;} 50%{ background-position:100% 50%;} }
+  h1.headline .sub-line{ font-style:italic; font-weight:600; font-size:clamp(18px,2.4vw,27px); color:var(--ink-dim); display:block; margin-top:6px; }
+
+  p.sub{ margin:26px 0 20px; color:var(--ink-dim); max-width:52ch; font-size:17.5px; line-height:1.65; }
+
+  .proverb{ font-family:'JetBrains Mono',monospace; font-size:13.5px; color:var(--gold-bright); min-height:20px; margin-bottom:28px; }
+  .proverb .p-cursor{ display:inline-block; width:7px; height:14px; background:var(--gold-bright); vertical-align:middle; margin-left:2px; animation:blink 1s step-end infinite; }
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  .ticker-strip{ display:inline-flex; gap:16px; background:var(--fern-soft); border:1px solid var(--fern-line); border-radius:24px; padding:13px 24px; margin-bottom:32px; font-family:'JetBrains Mono',monospace; font-size:13.5px; backdrop-filter:blur(10px); }
+  .ticker-strip b{ background:linear-gradient(90deg, var(--fern), var(--gold-bright)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+
+  .cta-row{ display:flex; gap:16px; flex-wrap:wrap; }
+  .btn{ padding:18px 34px; border-radius:2px; font-weight:700; font-size:14.5px; cursor:pointer; border:1px solid transparent; transition:transform .12s ease, box-shadow .2s ease, background .2s ease, color .2s ease; font-family:'Manrope',sans-serif; position:relative; text-transform:uppercase; letter-spacing:.05em; clip-path:polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
+  .btn:hover{ transform:translateY(-2px); }
+  .btn:focus-visible{ outline:2px solid var(--fern); outline-offset:2px; }
+  .btn-primary{ background:linear-gradient(100deg, var(--fern), var(--gold-bright)); color:#04140c; }
+  .btn-primary:hover{ box-shadow:0 10px 34px rgba(107,179,126,0.32); }
+  .btn-ghost{ background:var(--fern-soft); border-color:var(--fern-line); color:var(--ink); backdrop-filter:blur(8px); }
+  .btn-ghost:hover{ border-color:var(--gold-bright); color:var(--gold-bright); box-shadow:0 10px 26px rgba(209,162,74,0.18); }
+
+  /* field panel — technical dossier widget */
+  .field-panel{ background:linear-gradient(160deg, rgba(47,92,60,0.16), rgba(10,23,15,0.6)); border:1px solid var(--fern-line); border-radius:4px; backdrop-filter:blur(16px); position:relative; overflow:hidden; clip-path:polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px)); margin-top:6px; }
+  .field-panel::before{ content:''; position:absolute; top:0; right:0; width:20px; height:20px; pointer-events:none; z-index:1; background:linear-gradient(135deg, transparent 48%, var(--gold) 49%, var(--gold) 51%, transparent 52%); opacity:.6; }
+  .fp-head{ display:flex; align-items:center; justify-content:space-between; padding:16px 22px; border-bottom:1px solid var(--fern-line); font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dim); letter-spacing:.06em; }
+  .fp-head .fp-dot{ width:7px; height:7px; border-radius:50%; background:var(--fern); box-shadow:0 0 8px var(--fern); display:inline-block; margin-right:7px; animation:pulse 2s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:.35;} }
+
+  .fp-radar{ display:flex; align-items:center; gap:16px; padding:20px 22px; border-bottom:1px solid var(--fern-line); }
+  .fp-radar .ring-wrap{ width:62px; height:62px; margin:0; flex-shrink:0; }
+  .fp-radar .ring-svg{ width:62px; height:62px; }
+  .fp-radar .ring-center{ font-size:13px; }
+  .fp-radar-label{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dim); line-height:1.55; }
+  .fp-radar-label b{ display:block; color:var(--gold-bright); font-size:13.5px; font-weight:700; margin-bottom:2px; }
+
+  .fp-tabs{ display:flex; border-bottom:1px solid var(--fern-line); position:relative; }
+  .fp-tab{ flex:1; padding:13px 8px; text-align:center; font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dim); cursor:pointer; background:none; border:none; letter-spacing:.04em; transition:color .2s ease; }
+  .fp-tab:hover{ color:var(--ink); }
+  .fp-tab.active{ color:var(--gold-bright); }
+  .fp-tab-indicator{ position:absolute; bottom:-1px; left:0; height:2px; width:33.333%; background:linear-gradient(90deg,var(--fern),var(--gold-bright)); transition:transform .4s cubic-bezier(.65,0,.32,1); }
+
+  .fp-panels{ position:relative; min-height:132px; overflow:hidden; }
+  .fp-panel{ position:absolute; inset:0; padding:20px 22px; opacity:0; transform:translateX(20px); transition:opacity .4s ease, transform .4s ease; pointer-events:none; font-size:13px; color:var(--ink-dim); line-height:1.7; }
+  .fp-panel.active{ opacity:1; transform:translateX(0); pointer-events:auto; }
+
+  .fp-feed{ border-top:1px solid var(--fern-line); overflow:hidden; height:118px; position:relative; }
+  .fp-feed::before, .fp-feed::after{ content:''; position:absolute; left:0; right:0; height:22px; z-index:2; pointer-events:none; }
+  .fp-feed::before{ top:0; background:linear-gradient(180deg, rgba(10,20,14,0.9), transparent); }
+  .fp-feed::after{ bottom:0; background:linear-gradient(0deg, rgba(10,20,14,0.9), transparent); }
+  .fp-feed-track{ display:flex; flex-direction:column; gap:10px; padding:14px 22px; animation:feedScroll 16s linear infinite; }
+  @keyframes feedScroll{ 0%{ transform:translateY(0); } 100%{ transform:translateY(-50%); } }
+  .fp-feed-row{ font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--ink-dimmer); display:flex; justify-content:space-between; gap:8px; }
+  .fp-feed-row b{ color:var(--fern); font-weight:500; }
+  .fp-feed-row .amt{ color:var(--gold-bright); }
+
+  section{ padding:90px 0; position:relative; z-index:5; }
+  .kicker{ font-family:'JetBrains Mono',monospace; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:var(--fern); margin-bottom:18px; }
+  .section-title{ font-family:'Fraunces',serif; font-size:clamp(30px,4.6vw,52px); color:var(--ink); max-width:20ch; font-weight:800; line-height:1.06; }
+
+  .glass-card{ background:linear-gradient(160deg, rgba(47,92,60,0.10), rgba(10,23,15,0.4)); border:1px solid var(--fern-line); backdrop-filter:blur(14px); position:relative; overflow:hidden; border-radius:3px; clip-path:polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px)); }
+  .glass-card::before{ content:''; position:absolute; top:0; right:0; width:20px; height:20px; pointer-events:none; z-index:1; background:linear-gradient(135deg, transparent 48%, var(--gold) 49%, var(--gold) 51%, transparent 52%); opacity:.6; }
+
+  /* lore — asymmetric two column with field log */
+  .lore-grid{ display:grid; grid-template-columns:1.35fr 0.65fr; gap:32px; align-items:start; margin-top:32px; }
+  @media (max-width:900px){ .lore-grid{ grid-template-columns:1fr; } }
+  .lore-card{ padding:38px 40px; margin-top:0; }
+  .lore-card::after{ content:''; position:absolute; inset:0; opacity:0; pointer-events:none; background:radial-gradient(400px circle at var(--glow-x) var(--glow-y), rgba(107,179,126,0.15), transparent 60%); transition:opacity .25s ease; }
+  .lore-card:hover::after{ opacity:1; }
+  .lore-card p{ color:var(--ink-dim); font-size:17px; line-height:1.85; }
+  .lore-card p::first-letter{ font-family:'Fraunces',serif; font-weight:900; font-size:60px; float:left; line-height:.8; margin:6px 10px 0 0; color:var(--gold-bright); }
+
+  .field-log{ padding:26px 26px 20px; }
+  .field-log h4{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dim); letter-spacing:.1em; text-transform:uppercase; margin-bottom:18px; display:flex; align-items:center; gap:8px; }
+  .field-log h4 .fp-dot{ width:6px; height:6px; border-radius:50%; background:var(--gold-bright); box-shadow:0 0 7px var(--gold-bright); }
+  .log-entry{ position:relative; padding:0 0 20px 20px; border-left:1px solid var(--fern-line); }
+  .log-entry:last-child{ padding-bottom:0; border-left-color:transparent; }
+  .log-entry::before{ content:''; position:absolute; left:-4.5px; top:2px; width:8px; height:8px; border-radius:2px; transform:rotate(45deg); background:var(--pine); border:1.5px solid var(--fern); }
+  .log-entry .tag{ font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--gold-bright); display:block; margin-bottom:4px; }
+  .log-entry p{ font-size:13px; color:var(--ink-dim); line-height:1.55; }
+
+  .util-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:22px; margin-top:0; perspective:900px; }
+  @media (max-width:860px){ .util-grid{ grid-template-columns:1fr; } }
+  .util-card{ padding:30px 28px; transition:transform .15s ease, border-color .2s ease, box-shadow .2s ease; will-change:transform; }
+  .util-card::after{ content:''; position:absolute; inset:0; opacity:0; pointer-events:none; background:radial-gradient(240px circle at var(--glow-x) var(--glow-y), rgba(209,162,74,0.22), transparent 60%); transition:opacity .2s ease; }
+  .util-card:hover::after{ opacity:1; }
+  .util-card:hover{ border-color:var(--gold); box-shadow:0 20px 44px rgba(0,0,0,0.5); }
+  .util-card .icon{ width:36px; height:36px; margin-bottom:16px; color:var(--gold-bright); }
+  .util-card .icon svg{ width:100%; height:100%; }
+  .util-card h3{ font-family:'Fraunces',serif; font-size:21px; color:var(--ink); margin-bottom:9px; font-weight:700; }
+  .util-card p{ font-size:14.5px; color:var(--ink-dim); line-height:1.6; }
+  .util-expand{ margin-top:16px; background:none; border:1px solid var(--fern-line); color:var(--ink-dim); font-family:'JetBrains Mono',monospace; font-size:11px; padding:8px 14px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:all .2s ease; position:relative; z-index:2; }
+  .util-expand:hover{ border-color:var(--gold); color:var(--gold-bright); }
+  .util-expand .chev{ width:12px; height:12px; transition:transform .3s ease; }
+  .util-expand[aria-expanded="true"] .chev{ transform:rotate(180deg); }
+  .util-drawer{ max-height:0; overflow:hidden; transition:max-height .45s cubic-bezier(.65,0,.32,1); position:relative; z-index:2; }
+  .util-drawer.open{ max-height:220px; }
+  .util-drawer-inner{ padding-top:16px; margin-top:16px; border-top:1px solid var(--fern-line); display:flex; flex-direction:column; gap:8px; }
+  .param-row{ display:flex; justify-content:space-between; gap:10px; font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--ink-dimmer); }
+  .param-row span:last-child{ color:var(--gold-bright); text-align:right; }
+
+  .tok-strip{ display:flex; gap:16px; flex-wrap:wrap; margin-top:36px; }
+  .tok-chip{ flex:1; min-width:150px; padding:26px 18px; text-align:center; transition:transform .18s ease, border-color .18s ease; }
+  .tok-chip:hover{ transform:translateY(-6px); border-color:var(--fern); }
+  .tok-chip .num{ font-family:'Fraunces',serif; background:linear-gradient(90deg, var(--fern), var(--gold-bright)); -webkit-background-clip:text; background-clip:text; color:transparent; font-size:32px; font-weight:800; }
+  .tok-chip .label{ font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--ink-dim); margin-top:8px; }
+
+  .contract-row{ margin-top:30px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; padding:18px 22px; transition:border-color .2s ease; }
+  .contract-row:hover{ border-color:var(--fern); }
+  .contract-row span{ color:var(--ink-dim); font-family:'JetBrains Mono',monospace; font-size:13.5px; word-break:break-all; }
+  .copy-btn{ background:linear-gradient(100deg, var(--fern), var(--gold-bright)); border:none; color:#04140c; padding:10px 18px; border-radius:2px; font-weight:800; font-size:12.5px; cursor:pointer; transition:transform .15s ease; font-family:'JetBrains Mono',monospace; clip-path:polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  .copy-btn:hover{ transform:scale(1.05); }
+  .copy-btn.copied{ background:var(--warn); color:#1a0805; }
+
+  .risk{ background:rgba(224,138,94,0.06); border:1px solid rgba(224,138,94,0.24); border-radius:2px; padding:28px 30px; margin-top:42px; backdrop-filter:blur(10px); position:relative; overflow:hidden; clip-path:polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px)); }
+  .risk .kicker{ color:var(--warn); }
+  .risk p{ font-size:14.5px; color:var(--ink-dim); line-height:1.65; }
+  .risk p + p{ margin-top:9px; }
+
+  footer{ padding:60px 0 90px; text-align:center; position:relative; z-index:5; }
+  footer .motto{ font-family:'Fraunces',serif; font-style:italic; font-weight:600; font-size:clamp(22px,3.4vw,34px); color:var(--ink); margin:26px 0 30px; }
+  footer .motto .grad{ background:linear-gradient(90deg, var(--fern), var(--gold-bright)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .socials{ display:flex; gap:16px; justify-content:center; margin:24px 0; flex-wrap:wrap; }
+  .socials a{ color:var(--fern); font-family:'JetBrains Mono',monospace; font-size:13px; border:1px solid var(--fern-line); padding:10px 20px; border-radius:22px; text-decoration:none; transition:all .2s ease; display:inline-block; background:var(--fern-soft); backdrop-filter:blur(8px); }
+  .socials a:hover{ background:var(--fern); color:var(--bg); transform:translateY(-3px); border-color:var(--fern); }
+  footer p.fine{ color:var(--ink-dimmer); font-size:12.5px; }
+
+  .burst-item{ position:fixed; z-index:150; pointer-events:none; font-size:18px; will-change:transform, opacity; }
+
+  .canopy-card{ padding:36px 30px 26px; margin-top:22px; position:relative; overflow:hidden; }
+  .canopy-card::after{ content:''; position:absolute; inset:0; opacity:0; pointer-events:none; background:radial-gradient(380px circle at var(--glow-x) var(--glow-y), rgba(107,179,126,0.14), transparent 60%); transition:opacity .25s ease; }
+  .canopy-card:hover::after{ opacity:1; }
+  .canopy-card .cc-head{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px; }
+  .canopy-card h3{ font-family:'Fraunces',serif; font-size:22px; color:var(--ink); font-weight:700; }
+  .canopy-card .cc-note{ font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--ink-dim); }
+  .canopy-svg{ width:100%; height:auto; display:block; margin-top:14px; }
+  .canopy-svg .ctrunk{ fill:var(--bark-light); opacity:0; transition:opacity .5s ease; }
+  .canopy-card.in .ctrunk{ opacity:1; }
+  .canopy-svg .cbranch{ stroke:var(--bark-light); stroke-width:3; fill:none; stroke-linecap:round; stroke-dasharray:140; stroke-dashoffset:140; opacity:0; }
+  .canopy-card.in .cbranch{ animation:drawLine 1s ease forwards; }
+  .canopy-svg .cleaf{ fill:var(--pine-2); stroke:var(--fern); stroke-width:1.8; opacity:0; }
+  .canopy-svg .cleaf.root{ fill:var(--bark); stroke:var(--gold-bright); }
+  .canopy-card.in .cleaf{ animation:nodeIn .4s ease forwards; }
+  @keyframes drawLine{ 0%{ stroke-dashoffset:140; opacity:0; } 100%{ stroke-dashoffset:0; opacity:.9; } }
+  @keyframes nodeIn{ from{ opacity:0; transform:scale(.5); } to{ opacity:1; transform:scale(1); } }
+  .canopy-svg text{ font-family:'JetBrains Mono',monospace; font-size:9px; fill:var(--ink-dim); }
+
+  .ring-svg{ width:100px; height:100px; transform:rotate(-90deg); }
+  .ring-bg{ fill:none; stroke:var(--fern-line); stroke-width:7; }
+  .ring-fg{ fill:none; stroke:url(#ringGrad); stroke-width:7; stroke-linecap:round; stroke-dasharray:251.2; stroke-dashoffset:251.2; transition:stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1); }
+  .ring-wrap{ position:relative; width:100px; height:100px; margin:0 auto 14px; }
+  .ring-center{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:800; font-size:19px; color:var(--ink); }
+
+  @media (max-width:600px){
+    header.hero{ padding:64px 0 160px; }
+    section{ padding:64px 0; }
+    .lore-card{ padding:28px 24px; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation:none !important; transition:none !important; }
+    .reveal, .reveal-r, .slide-title .txt{ opacity:1 !important; transform:none !important; }
+    .slide-title .panel{ display:none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="backdrop"></div>
+<canvas id="fireflyCanvas"></canvas>
+<canvas id="leafCanvas"></canvas>
+
+<div id="progressBar"></div>
+
+<div id="rail">
+  <div class="rail-dot active" data-target="top"><span class="lbl">clearing</span></div>
+  <div class="rail-dot" data-target="lore-sec"><span class="lbl">lore</span></div>
+  <div class="rail-dot" data-target="util-sec"><span class="lbl">mechanics</span></div>
+  <div class="rail-dot" data-target="tok-sec"><span class="lbl">tokenomics</span></div>
+</div>
+
+<div id="boot">
+  <svg class="boot-logo" viewBox="0 0 64 64">
+    <path class="draw-path" d="M32 4 L58 32 L32 60 L6 32 Z M32 4 L32 60 M6 32 L58 32" fill="none" stroke="#6bb37e" stroke-width="2" stroke-linejoin="round"/>
+  </svg>
+  <div class="bootline" id="bootLine">entering the forest…</div>
+  <div class="bar-track"><div class="bar-fill" id="bootBar"></div></div>
+</div>
+
+<nav id="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#6bb37e" stroke-width="1.6"><path d="M12 2 L20 12 L12 22 L4 12 Z M12 2 L12 22 M4 12 L20 12"/></svg>
+      $SHERWOOD
+    </div>
+    <div class="status-chips">
+      <span class="status-chip"><span class="dot"></span>Robinhood Chain</span>
+      <span class="status-chip"><span class="dot"></span>LP locked</span>
+      <span class="status-chip warn-dot"><span class="dot"></span>Audit pending</span>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div class="hero-left">
+        <div class="emblem reveal">
+          <svg viewBox="0 0 120 120">
+            <circle class="draw-path" cx="60" cy="60" r="52" fill="none" stroke="#6bb37e" stroke-width="1.4" stroke-dasharray="420" opacity="0.55"/>
+            <path class="draw-path" d="M60 16 L96 60 L60 104 L24 60 Z" fill="none" stroke="url(#eg)" stroke-width="2.2"/>
+            <path class="draw-path" d="M60 16 L60 104 M24 60 L96 60" fill="none" stroke="#d1a24a" stroke-width="1" opacity="0.55"/>
+            <circle class="core" cx="60" cy="60" r="5.5" fill="#6bb37e"/>
+            <defs><linearGradient id="eg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6bb37e"/><stop offset="100%" stop-color="#d1a24a"/></linearGradient></defs>
+          </svg>
+        </div>
+
+        <div class="eyebrow reveal">🏹 take from the whales, feed the forest</div>
+
+        <div class="slide-title" id="heroTitle">
+          <span class="panel"></span>
+          <h1 class="headline"><span class="txt"><span class="grad">$SHERWOOD</span><span class="sub-line">loot for the people</span></span></h1>
+        </div>
+
+        <p class="sub reveal">A meme coin on Robinhood Chain. Every trade drops a small tax into the pool, and the contract splits it back to holders automatically. No fund, no promises — just mechanics you can verify on-chain.</p>
+
+        <div class="proverb reveal mono" id="proverb"></div>
+
+        <div class="ticker-strip reveal">
+          <span>$SHERWOOD</span><span>·</span><span>chain: <b>Robinhood</b></span><span>·</span><span>tax: <b>3%</b></span>
+        </div>
+
+        <div class="cta-row reveal">
+          <button class="btn btn-primary" id="magBtn1">Buy on Uniswap</button>
+          <button class="btn btn-ghost" id="magBtn2">Copy contract</button>
+        </div>
+      </div>
+
+      <div class="hero-right">
+        <div class="field-panel reveal-r">
+          <div class="fp-head"><span><span class="fp-dot"></span>SPECIMEN LOG // SHERWOOD-1</span><span>ACTIVE</span></div>
+
+          <div class="fp-radar reveal ring-stat" data-pct="92">
+            <div class="ring-wrap"><svg class="ring-svg" viewBox="0 0 92 92"><circle class="ring-bg" cx="46" cy="46" r="40"/><circle class="ring-fg" cx="46" cy="46" r="40"/></svg><div class="ring-center"><span class="num" data-count="92">0</span>%</div></div>
+            <div class="fp-radar-label"><b>Canopy density</b>holder retention, rolling 7-day window</div>
+          </div>
+
+          <div class="fp-tabs">
+            <button class="fp-tab active" data-tab="0">Overview</button>
+            <button class="fp-tab" data-tab="1">Tax</button>
+            <button class="fp-tab" data-tab="2">Supply</button>
+            <span class="fp-tab-indicator" id="fpIndicator"></span>
+          </div>
+          <div class="fp-panels">
+            <div class="fp-panel active" data-panel="0">Every trade passes through the Sherwood tax before it settles. No admin key touches it — the split runs wallet to wallet, automatically.</div>
+            <div class="fp-panel" data-panel="1">3% total, routed contract-side to every holder proportional to balance at the moment of the trade. No claim button, no vesting, no delay.</div>
+            <div class="fp-panel" data-panel="2">1,000,000,000 $SHERWOOD minted once. 100% seeded to liquidity at launch. 0% team allocation — the deployer wallet holds nothing.</div>
+          </div>
+
+          <div class="fp-feed">
+            <div class="fp-feed-track">
+              <div class="fp-feed-row"><b>0x71f…3ac9</b><span>tax split</span><span class="amt">+0.014Ξ</span></div>
+              <div class="fp-feed-row"><b>0x9c2…f01d</b><span>tax split</span><span class="amt">+0.031Ξ</span></div>
+              <div class="fp-feed-row"><b>0x4a8…77e2</b><span>tax split</span><span class="amt">+0.009Ξ</span></div>
+              <div class="fp-feed-row"><b>0x02d…c4b1</b><span>tax split</span><span class="amt">+0.052Ξ</span></div>
+              <div class="fp-feed-row"><b>0xe61…1a90</b><span>tax split</span><span class="amt">+0.018Ξ</span></div>
+              <div class="fp-feed-row"><b>0x33f…8d6c</b><span>tax split</span><span class="amt">+0.027Ξ</span></div>
+              <div class="fp-feed-row"><b>0x71f…3ac9</b><span>tax split</span><span class="amt">+0.014Ξ</span></div>
+              <div class="fp-feed-row"><b>0x9c2…f01d</b><span>tax split</span><span class="amt">+0.031Ξ</span></div>
+              <div class="fp-feed-row"><b>0x4a8…77e2</b><span>tax split</span><span class="amt">+0.009Ξ</span></div>
+              <div class="fp-feed-row"><b>0x02d…c4b1</b><span>tax split</span><span class="amt">+0.052Ξ</span></div>
+              <div class="fp-feed-row"><b>0xe61…1a90</b><span>tax split</span><span class="amt">+0.018Ξ</span></div>
+              <div class="fp-feed-row"><b>0x33f…8d6c</b><span>tax split</span><span class="amt">+0.027Ξ</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="treeline treeline-back" id="treeBack"></div>
+  <div class="treeline treeline-front" id="treeFront"></div>
+</header>
+
+<section id="lore-sec">
+  <div class="wrap">
+    <div class="sec-marker reveal"><span class="sec-num">// 01</span><span class="sec-line"></span><span class="sec-coord">CLEARING A — ORIGIN</span></div>
+    <div class="kicker reveal">Lore</div>
+    <div class="slide-title reveal" data-heading>
+      <span class="panel"></span>
+      <h2 class="section-title txt">Why Sherwood, specifically</h2>
+    </div>
+    <div class="lore-grid">
+      <div class="lore-card glass-card reveal">
+        <p>Robinhood Chain has been living a full meme life for a week now — $CASHCAT, $DIH and a pile of other coins have been off to the races. Instead of reinventing the wheel, we took the network's own name literally: Sherwood Forest, a bow and arrow, and a tax that skims a bit off every trade and hands it straight back to holders. No foundation, no promises — just a mechanic sitting in the contract.</p>
+      </div>
+      <div class="field-log glass-card reveal">
+        <h4><span class="fp-dot"></span>Field log</h4>
+        <div class="log-entry"><span class="tag">DAY 0</span><p>Contract deployed. LP locked at launch, deployer wallet zeroed out.</p></div>
+        <div class="log-entry"><span class="tag">DAY 1</span><p>First 500 holders reached within hours of listing.</p></div>
+        <div class="log-entry"><span class="tag">DAY 3</span><p>Canopy density (holder retention) holding at 94%.</p></div>
+        <div class="log-entry"><span class="tag">NOW</span><p>You're reading this. The tax is already running.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="util-sec">
+  <div class="wrap">
+    <div class="sec-marker reveal"><span class="sec-num">// 02</span><span class="sec-line"></span><span class="sec-coord">CLEARING B — MECHANICS</span></div>
+    <div class="kicker reveal">Mechanics</div>
+    <div class="slide-title reveal" data-heading>
+      <span class="panel"></span>
+      <h2 class="section-title txt">Small, but real</h2>
+    </div>
+    <div class="util-grid">
+      <div class="util-card glass-card tilt-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 L20 4 M20 4 L12 4 M20 4 L20 12"/></svg></div>
+        <h3>Sherwood tax</h3>
+        <p>3% of every trade is auto-distributed to all holders' wallets by the contract — no claiming required.</p>
+        <button class="util-expand" aria-expanded="false">Details <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="util-drawer">
+          <div class="util-drawer-inner">
+            <div class="param-row"><span>rate</span><span>3.00%</span></div>
+            <div class="param-row"><span>trigger</span><span>on transfer()</span></div>
+            <div class="param-row"><span>distribution</span><span>pro-rata by balance</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="util-card glass-card tilt-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 L20 6 V12 C20 17 16.5 20.3 12 21 C7.5 20.3 4 17 4 12 V6 Z"/></svg></div>
+        <h3>Max wallet cap</h3>
+        <p>Wallet size is capped so no single "baron" can buy up the whole forest at launch.</p>
+        <button class="util-expand" aria-expanded="false">Details <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="util-drawer">
+          <div class="util-drawer-inner">
+            <div class="param-row"><span>cap</span><span>2% of supply</span></div>
+            <div class="param-row"><span>enforced by</span><span>_beforeTokenTransfer</span></div>
+            <div class="param-row"><span>removable</span><span>no, permanent</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="util-card glass-card tilt-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11 V7 a4 4 0 0 1 8 0 v4"/></svg></div>
+        <h3>Locked LP</h3>
+        <p>LP tokens are locked at launch — verifiable on the Robinhood Chain block explorer.</p>
+        <button class="util-expand" aria-expanded="false">Details <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="util-drawer">
+          <div class="util-drawer-inner">
+            <div class="param-row"><span>lock length</span><span>180 days</span></div>
+            <div class="param-row"><span>locker</span><span>3rd-party, verified</span></div>
+            <div class="param-row"><span>proof</span><span>on explorer</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="canopy-card glass-card reveal">
+      <div class="cc-head">
+        <h3>The holders' tree</h3>
+        <span class="cc-note">root trade → trunk → branch → leaf wallet</span>
+      </div>
+      <svg class="canopy-svg" viewBox="0 0 600 220" xmlns="http://www.w3.org/2000/svg">
+        <path class="ctrunk" d="M292 200 L308 200 L302 130 L298 130 Z"/>
+        <path class="cbranch" d="M300 150 C 260 150, 200 130, 160 118" style="animation-delay:.1s"/>
+        <path class="cbranch" d="M300 150 C 340 150, 400 130, 440 118" style="animation-delay:.24s"/>
+        <path class="cbranch" d="M160 118 C 130 100, 105 70, 90 44" style="animation-delay:.4s"/>
+        <path class="cbranch" d="M160 118 C 190 100, 215 70, 230 44" style="animation-delay:.52s"/>
+        <path class="cbranch" d="M440 118 C 410 100, 385 70, 370 44" style="animation-delay:.64s"/>
+        <path class="cbranch" d="M440 118 C 470 100, 495 70, 510 44" style="animation-delay:.76s"/>
+        <circle class="cleaf root" cx="300" cy="200" r="10" style="animation-delay:0s"/>
+        <circle class="cleaf" cx="160" cy="118" r="7" style="animation-delay:.4s"/>
+        <circle class="cleaf" cx="440" cy="118" r="7" style="animation-delay:.64s"/>
+        <circle class="cleaf" cx="90" cy="40" r="6" style="animation-delay:.82s"/>
+        <circle class="cleaf" cx="230" cy="40" r="6" style="animation-delay:.94s"/>
+        <circle class="cleaf" cx="370" cy="40" r="6" style="animation-delay:1.06s"/>
+        <circle class="cleaf" cx="510" cy="40" r="6" style="animation-delay:1.18s"/>
+        <text x="300" y="216" text-anchor="middle">trade tax</text>
+        <text x="90" y="26" text-anchor="middle">holder</text>
+        <text x="230" y="26" text-anchor="middle">holder</text>
+        <text x="370" y="26" text-anchor="middle">holder</text>
+        <text x="510" y="26" text-anchor="middle">holder</text>
+      </svg>
+      <p style="font-size:13.5px;color:var(--ink-dim);margin-top:12px;">Every skimmed fee splits down the tree in real time — trunk to branch to leaf — until every holder wallet gets its share. No claiming, no middleman, just contract math.</p>
+    </div>
+  </div>
+</section>
+
+<section id="tok-sec">
+  <div class="wrap">
+    <div class="sec-marker reveal"><span class="sec-num">// 03</span><span class="sec-line"></span><span class="sec-coord">CLEARING C — TOKENOMICS</span></div>
+    <div class="kicker reveal">Tokenomics</div>
+    <div class="slide-title reveal" data-heading>
+      <span class="panel"></span>
+      <h2 class="section-title txt">Everything in plain sight</h2>
+    </div>
+    <svg width="0" height="0" style="position:absolute">
+      <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6bb37e"/><stop offset="100%" stop-color="#d1a24a"/></linearGradient></defs>
+    </svg>
+    <div class="tok-strip">
+      <div class="tok-chip glass-card reveal ring-stat" data-pct="100">
+        <div class="ring-wrap"><svg class="ring-svg" viewBox="0 0 92 92"><circle class="ring-bg" cx="46" cy="46" r="40"/><circle class="ring-fg" cx="46" cy="46" r="40"/></svg><div class="ring-center"><span class="num" data-count="1000">0</span></div></div>
+        <div class="label">total supply (M)</div>
+      </div>
+      <div class="tok-chip glass-card reveal ring-stat" data-pct="3">
+        <div class="ring-wrap"><svg class="ring-svg" viewBox="0 0 92 92"><circle class="ring-bg" cx="46" cy="46" r="40"/><circle class="ring-fg" cx="46" cy="46" r="40"/></svg><div class="ring-center"><span class="num" data-count="3">0</span>%</div></div>
+        <div class="label">tax → holders</div>
+      </div>
+      <div class="tok-chip glass-card reveal ring-stat" data-pct="0">
+        <div class="ring-wrap"><svg class="ring-svg" viewBox="0 0 92 92"><circle class="ring-bg" cx="46" cy="46" r="40"/><circle class="ring-fg" cx="46" cy="46" r="40"/></svg><div class="ring-center"><span class="num" data-count="0">0</span>%</div></div>
+        <div class="label">team allocation</div>
+      </div>
+      <div class="tok-chip glass-card reveal ring-stat" data-pct="100">
+        <div class="ring-wrap"><svg class="ring-svg" viewBox="0 0 92 92"><circle class="ring-bg" cx="46" cy="46" r="40"/><circle class="ring-fg" cx="46" cy="46" r="40"/></svg><div class="ring-center"><span class="num" data-count="100">0</span>%</div></div>
+        <div class="label">to liquidity</div>
+      </div>
+    </div>
+    <div class="contract-row glass-card reveal">
+      <span id="contractAddr">Contract: 0x0000...published at listing</span>
+      <button class="copy-btn" id="copyBtn">Copy</button>
+    </div>
+    <div class="risk reveal">
+      <div class="kicker">Heads up</div>
+      <p>$SHERWOOD is a meme coin. Its utility is limited to automatic fee redistribution — this is not income in a financial sense and does not guarantee profit. Price can go to zero.</p>
+      <p>Independent community project, not affiliated with Robinhood Markets, Inc. Not financial advice — do your own research (DYOR).</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="brand reveal" style="justify-content:center; display:flex;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#6bb37e" stroke-width="1.6"><path d="M12 2 L20 12 L12 22 L4 12 Z M12 2 L12 22 M4 12 L20 12"/></svg>
+      $SHERWOOD
+    </div>
+    <div class="motto reveal">Steal the fee. <span class="grad">Feed the forest.</span></div>
+    <div class="socials reveal">
+      <a href="#">Telegram</a>
+      <a href="#">X / Twitter</a>
+      <a href="#">Explorer</a>
+    </div>
+    <p class="fine">$SHERWOOD is an independent community meme project. Not financial advice.</p>
+  </div>
+</footer>
+
+<script>
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  window.addEventListener('scroll', function(){
+    var h = document.documentElement;
+    var pct = (h.scrollTop) / (h.scrollHeight - h.clientHeight) * 100;
+    document.getElementById('progressBar').style.width = pct + '%';
+  });
+
+  window.addEventListener('scroll', function(){
+    var y = window.scrollY;
+    var back = document.getElementById('treeBack');
+    var front = document.getElementById('treeFront');
+    if(back) back.style.transform = 'translateX(' + (-y*0.05) + 'px)';
+    if(front) front.style.transform = 'translateX(' + (y*0.09) + 'px)';
+  });
+
+  var railDots = document.querySelectorAll('.rail-dot');
+  var railTargets = { top: document.getElementById('top'), 'lore-sec': document.getElementById('lore-sec'), 'util-sec': document.getElementById('util-sec'), 'tok-sec': document.getElementById('tok-sec') };
+  railDots.forEach(function(d){
+    d.addEventListener('click', function(){
+      var t = railTargets[d.getAttribute('data-target')];
+      if(t) t.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    });
+  });
+  var railIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      if(entry.isIntersecting){
+        var id = entry.target.id;
+        railDots.forEach(function(d){ d.classList.toggle('active', d.getAttribute('data-target') === id); });
+      }
+    });
+  }, { threshold: 0.4 });
+  Object.values(railTargets).forEach(function(t){ if(t) railIO.observe(t); });
+
+  var proverbs = [
+    "aim true. tax gently. share generously.",
+    "every whale feeds the forest eventually.",
+    "no fund. no promises. just the contract.",
+    "sherwood doesn't ask — it redistributes.",
+    "the tax is small. the forest is patient."
+  ];
+  (function typeProverbs(){
+    var el = document.getElementById('proverb');
+    var pi = 0, ci = 0, deleting = false;
+    function tick(){
+      var full = proverbs[pi];
+      if(!deleting){
+        ci++;
+        el.textContent = full.slice(0, ci);
+        if(ci === full.length){ deleting = true; setTimeout(tick, 1900); return; }
+      } else {
+        ci--;
+        el.textContent = full.slice(0, ci);
+        if(ci === 0){ deleting = false; pi = (pi+1) % proverbs.length; }
+      }
+      setTimeout(tick, deleting ? 22 : 38);
+    }
+    if(!reduced) tick(); else el.textContent = proverbs[0];
+  })();
+
+  (function(){
+    var canvas = document.getElementById('fireflyCanvas');
+    var ctx = canvas.getContext('2d');
+    var w, h, flies = [];
+    var COUNT = reduced ? 0 : (window.innerWidth < 700 ? 14 : 26);
+    function resize(){ w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+    for(var i=0;i<COUNT;i++){
+      flies.push({ x:Math.random()*w, y:Math.random()*h, vx:(Math.random()-0.5)*0.25, vy:(Math.random()-0.5)*0.25, r:1+Math.random()*1.6, phase:Math.random()*Math.PI*2 });
+    }
+    function tick(t){
+      ctx.clearRect(0,0,w,h);
+      for(var i=0;i<flies.length;i++){
+        var f = flies[i];
+        f.x += f.vx; f.y += f.vy;
+        if(f.x<0) f.x=w; if(f.x>w) f.x=0;
+        if(f.y<0) f.y=h; if(f.y>h) f.y=0;
+        var glow = 0.35 + 0.45 * Math.abs(Math.sin(t*0.001 + f.phase));
+        var grad = ctx.createRadialGradient(f.x,f.y,0,f.x,f.y,f.r*7);
+        grad.addColorStop(0, 'rgba(240,198,107,' + glow + ')');
+        grad.addColorStop(1, 'rgba(240,198,107,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(f.x,f.y,f.r*7,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,240,210,' + (glow+0.2) + ')';
+        ctx.beginPath(); ctx.arc(f.x,f.y,f.r,0,Math.PI*2); ctx.fill();
+      }
+      if(!reduced) requestAnimationFrame(tick);
+    }
+    if(!reduced) requestAnimationFrame(tick); else ctx.clearRect(0,0,w,h);
+  })();
+
+  (function(){
+    var canvas = document.getElementById('leafCanvas');
+    var ctx = canvas.getContext('2d');
+    var w, h, leaves = [];
+    var COUNT = reduced ? 0 : (window.innerWidth < 700 ? 9 : 16);
+    var colors = ['rgba(107,179,126,0.55)', 'rgba(209,162,74,0.55)', 'rgba(74,53,36,0.5)'];
+    function resize(){ w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+    function spawn(){
+      return { x:Math.random()*w, y:-20-Math.random()*h*0.3, vy:0.35+Math.random()*0.5, sway:0.6+Math.random()*0.8, phase:Math.random()*Math.PI*2, size:5+Math.random()*5, rot:Math.random()*Math.PI*2, vr:(Math.random()-0.5)*0.02, color:colors[Math.floor(Math.random()*colors.length)] };
+    }
+    for(var i=0;i<COUNT;i++){ var l = spawn(); l.y = Math.random()*h; leaves.push(l); }
+    function tick(t){
+      ctx.clearRect(0,0,w,h);
+      for(var i=0;i<leaves.length;i++){
+        var l = leaves[i];
+        l.y += l.vy;
+        l.x += Math.sin(t*0.0006 + l.phase) * l.sway * 0.4;
+        l.rot += l.vr;
+        if(l.y > h + 20){ leaves[i] = spawn(); leaves[i].y = -20; continue; }
+        ctx.save();
+        ctx.translate(l.x, l.y);
+        ctx.rotate(l.rot);
+        ctx.fillStyle = l.color;
+        ctx.beginPath();
+        ctx.ellipse(0,0,l.size,l.size*0.55,0,0,Math.PI*2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if(!reduced) requestAnimationFrame(tick);
+    }
+    if(!reduced) requestAnimationFrame(tick); else ctx.clearRect(0,0,w,h);
+  })();
+
+  (function(){
+    var line = document.getElementById('bootLine');
+    var bar = document.getElementById('bootBar');
+    var boot = document.getElementById('boot');
+    if(reduced){ boot.classList.add('hide'); revealAll(); return; }
+    setTimeout(function(){ line.classList.add('show'); }, 300);
+    setTimeout(function(){ bar.style.width = '100%'; }, 350);
+    setTimeout(function(){ boot.classList.add('hide'); revealAll(); }, 1500);
+  })();
+
+  function revealAll(){
+    var els = document.querySelectorAll('.reveal, .reveal-r');
+    els.forEach(function(el, idx){ setTimeout(function(){ el.classList.add('in'); }, idx * 55); });
+    setTimeout(function(){ document.getElementById('heroTitle').classList.add('in'); }, 260);
+  }
+
+  var observed = new Set();
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      if(entry.isIntersecting && !observed.has(entry.target)){
+        observed.add(entry.target);
+        entry.target.classList.add('in');
+        if(entry.target.hasAttribute('data-count')) animateCount(entry.target);
+        if(entry.target.classList.contains('ring-stat')) animateRing(entry.target);
+      }
+    });
+  }, { threshold: 0.2 });
+  document.querySelectorAll('.reveal, .reveal-r').forEach(function(el){ io.observe(el); });
+
+  var headingIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      if(entry.isIntersecting){ entry.target.classList.add('in'); headingIO.unobserve(entry.target); }
+    });
+  }, { threshold: 0.5 });
+  document.querySelectorAll('[data-heading]').forEach(function(el){ headingIO.observe(el); });
+
+  function animateCount(el){
+    var counter = el.querySelector('.num[data-count]') || (el.hasAttribute('data-count') ? el : null);
+    if(!counter) return;
+    var target = parseInt(counter.getAttribute('data-count'), 10);
+    var dur = 900, start = null;
+    function step(ts){
+      if(!start) start = ts;
+      var p = Math.min((ts - start) / dur, 1);
+      counter.textContent = Math.floor(p * target);
+      if(p < 1) requestAnimationFrame(step); else counter.textContent = target;
+    }
+    requestAnimationFrame(step);
+  }
+
+  var RING_C = 251.2;
+  function animateRing(el){
+    var pct = parseFloat(el.getAttribute('data-pct')) || 0;
+    var fg = el.querySelector('.ring-fg');
+    if(!fg) return;
+    var offset = RING_C - (RING_C * pct / 100);
+    requestAnimationFrame(function(){ fg.style.strokeDashoffset = offset; });
+  }
+
+  document.querySelectorAll('.util-card, .lore-card, .canopy-card').forEach(function(card){
+    card.addEventListener('mousemove', function(e){
+      var r = card.getBoundingClientRect();
+      var x = ((e.clientX - r.left) / r.width) * 100;
+      var y = ((e.clientY - r.top) / r.height) * 100;
+      card.style.setProperty('--glow-x', x + '%');
+      card.style.setProperty('--glow-y', y + '%');
+    });
+  });
+
+  if(!reduced){
+    document.querySelectorAll('.tilt-card').forEach(function(card){
+      card.addEventListener('mousemove', function(e){
+        var r = card.getBoundingClientRect();
+        var px = (e.clientX - r.left) / r.width - 0.5;
+        var py = (e.clientY - r.top) / r.height - 0.5;
+        card.style.transform = 'rotateY(' + (px*8) + 'deg) rotateX(' + (-py*8) + 'deg) translateY(-4px)';
+      });
+      card.addEventListener('mouseleave', function(){ card.style.transform = ''; });
+    });
+  }
+
+  if(!reduced){
+    [document.getElementById('magBtn1'), document.getElementById('magBtn2')].forEach(function(btn){
+      btn.addEventListener('mousemove', function(e){
+        var r = btn.getBoundingClientRect();
+        var x = (e.clientX - r.left - r.width/2) * 0.2;
+        var y = (e.clientY - r.top - r.height/2) * 0.2;
+        btn.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      });
+      btn.addEventListener('mouseleave', function(){ btn.style.transform = ''; });
+    });
+  }
+
+  /* field-panel tabs */
+  (function(){
+    var tabs = document.querySelectorAll('.fp-tab');
+    var panels = document.querySelectorAll('.fp-panel');
+    var indicator = document.getElementById('fpIndicator');
+    tabs.forEach(function(tab){
+      tab.addEventListener('click', function(){
+        var i = parseInt(tab.getAttribute('data-tab'), 10);
+        tabs.forEach(function(t){ t.classList.remove('active'); });
+        panels.forEach(function(p){ p.classList.remove('active'); });
+        tab.classList.add('active');
+        panels[i].classList.add('active');
+        if(indicator) indicator.style.transform = 'translateX(' + (i*100) + '%)';
+      });
+    });
+  })();
+
+  /* utility card drawers */
+  document.querySelectorAll('.util-expand').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var open = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!open));
+      var drawer = btn.nextElementSibling;
+      if(drawer) drawer.classList.toggle('open', !open);
+    });
+  });
+
+  /* copy contract + leaf/arrow burst */
+  document.getElementById('copyBtn').addEventListener('click', function(e){
+    var btn = this;
+    navigator.clipboard && navigator.clipboard.writeText('0x0000000000000000000000000000000000000000').catch(function(){});
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(function(){ btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1600);
+
+    if(!reduced){
+      var r = btn.getBoundingClientRect();
+      var cx = r.left + r.width/2, cy = r.top + r.height/2;
+      var glyphs = ['🍃','🏹','✦'];
+      for(var i=0;i<10;i++){
+        var s = document.createElement('span');
+        s.className = 'burst-item';
+        s.textContent = glyphs[i % glyphs.length];
+        s.style.left = cx+'px'; s.style.top = cy+'px';
+        document.body.appendChild(s);
+        var ang = Math.random()*Math.PI*2, dist = 60+Math.random()*60;
+        var tx = Math.cos(ang)*dist, ty = Math.sin(ang)*dist;
+        s.animate([
+          { transform:'translate(-50%,-50%) translate(0,0) scale(1)', opacity:1 },
+          { transform:'translate(-50%,-50%) translate('+tx+'px,'+ty+'px) scale(.4)', opacity:0 }
+        ], { duration: 700+Math.random()*300, easing:'ease-out' });
+        setTimeout(function(el){ return function(){ el.remove(); }; }(s), 1100);
+      }
+    }
+  });
+</script>
+
+</body>
+</html>
